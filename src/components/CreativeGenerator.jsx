@@ -5,6 +5,9 @@ import ImageUploader from './ImageUploader'
 import CreativeCard from './CreativeCard'
 import PlatformSelector from './PlatformSelector'
 import PostButton from './PostButton'
+import aiService from '../services/aiService'
+import socialMediaService from '../services/socialMediaService'
+import { SUCCESS_MESSAGES, ERROR_MESSAGES } from '../utils/constants'
 
 const CreativeGenerator = () => {
   const { user, addAdCreative, addSocialPost } = useUser()
@@ -26,52 +29,36 @@ const CreativeGenerator = () => {
 
     setIsGenerating(true)
     
-    // Simulate AI generation process
-    setTimeout(() => {
-      const mockCreatives = [
-        {
-          id: Date.now() + 1,
-          url: '/api/placeholder/400/400',
-          platform: 'instagram',
-          style: 'modern',
-          prompt: 'Modern minimalist style with clean background'
-        },
-        {
-          id: Date.now() + 2,
-          url: '/api/placeholder/400/600',
-          platform: 'instagram',
-          style: 'vibrant',
-          prompt: 'Vibrant colors with dynamic composition'
-        },
-        {
-          id: Date.now() + 3,
-          url: '/api/placeholder/400/400',
-          platform: 'tiktok',
-          style: 'trendy',
-          prompt: 'Trendy style optimized for TikTok audience'
-        },
-        {
-          id: Date.now() + 4,
-          url: '/api/placeholder/400/400',
-          platform: 'instagram',
-          style: 'luxury',
-          prompt: 'Luxury brand aesthetic with premium feel'
-        }
-      ]
+    try {
+      // Use the AI service to generate creatives
+      const variations = await aiService.generateCreatives({
+        imageUrl: URL.createObjectURL(uploadedImage),
+        prompt: adPrompt,
+        platforms: selectedPlatforms,
+        style: 'modern', // Could be made configurable
+        count: 4
+      })
 
       const creative = {
         creativeId: Date.now().toString(),
         userId: user.userId,
         originalImageUrl: URL.createObjectURL(uploadedImage),
-        generatedVariations: mockCreatives,
+        generatedVariations: variations,
         creationTimestamp: Date.now(),
         postingStatus: 'draft'
       }
 
-      setGeneratedCreatives(mockCreatives)
+      setGeneratedCreatives(variations)
       addAdCreative(creative)
+      
+      // Show success message
+      console.log(SUCCESS_MESSAGES.CREATIVES_GENERATED)
+    } catch (error) {
+      console.error('Creative generation failed:', error)
+      alert(error.message || ERROR_MESSAGES.GENERATION_FAILED)
+    } finally {
       setIsGenerating(false)
-    }, 3000)
+    }
   }
 
   const toggleCreativeSelection = (creativeId) => {
@@ -85,26 +72,55 @@ const CreativeGenerator = () => {
   const postToSocial = async () => {
     const selectedItems = generatedCreatives.filter(c => selectedCreatives.includes(c.id))
     
-    for (const creative of selectedItems) {
-      const post = {
-        postId: Date.now() + Math.random(),
-        creativeId: creative.id,
-        platform: creative.platform,
-        accountId: `@${user.email.split('@')[0]}`,
-        postUrl: `https://${creative.platform}.com/p/demo`,
-        postTimestamp: Date.now(),
-        performanceMetrics: {
-          likes: Math.floor(Math.random() * 500) + 50,
-          comments: Math.floor(Math.random() * 50) + 5,
-          shares: Math.floor(Math.random() * 20) + 2,
-          views: Math.floor(Math.random() * 2000) + 200
+    try {
+      const results = []
+      
+      for (const creative of selectedItems) {
+        let result
+        
+        if (creative.platform === 'instagram') {
+          result = await socialMediaService.postToInstagram({
+            imageUrl: creative.url,
+            caption: `Generated with AdSpark AI - ${creative.style} style`
+          })
+        } else if (creative.platform === 'tiktok') {
+          result = await socialMediaService.postToTikTok({
+            imageUrl: creative.url,
+            caption: `Generated with AdSpark AI - ${creative.style} style`
+          })
+        }
+        
+        if (result?.success) {
+          const post = {
+            postId: result.postId,
+            creativeId: creative.id,
+            platform: creative.platform,
+            accountId: `@${user.email.split('@')[0]}`,
+            postUrl: result.postUrl,
+            postTimestamp: Date.now(),
+            performanceMetrics: {
+              likes: 0,
+              comments: 0,
+              shares: 0,
+              views: 0
+            }
+          }
+          addSocialPost(post)
+          results.push(result)
         }
       }
-      addSocialPost(post)
-    }
 
-    setSelectedCreatives([])
-    alert('Successfully posted to social media!')
+      setSelectedCreatives([])
+      
+      if (results.length > 0) {
+        alert(SUCCESS_MESSAGES.SOCIAL_POSTED)
+      } else {
+        alert('Some posts failed. Please check your social media connections.')
+      }
+    } catch (error) {
+      console.error('Social posting failed:', error)
+      alert(error.message || ERROR_MESSAGES.SOCIAL_POST_FAILED)
+    }
   }
 
   return (
